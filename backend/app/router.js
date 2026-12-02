@@ -21,6 +21,7 @@ module.exports = app => {
   router.put('/api/datasets/:id', controller.dataset.update);
   router.delete('/api/datasets/:id', controller.dataset.destroy);
   router.post('/api/datasets/:id/preview', controller.dataset.preview);
+  router.post('/api/datasets/:id/rows', controller.dataset.rows);
   router.post('/api/datasets/:id/options', controller.dataset.options);
 
   router.get('/api/fields', controller.field.index);

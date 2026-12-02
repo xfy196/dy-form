@@ -7,6 +7,8 @@ const props = defineProps<{
   name: string
   schema: FieldSchema
   modelValue: unknown
+  /** 整表 model，供脚本 options 注入 ctx.formData */
+  formData?: Record<string, unknown>
   disabled?: boolean
 }>()
 
@@ -35,6 +37,8 @@ const componentProps = computed(() => props.schema.componentProps || {})
       :is="widget"
       :model-value="modelValue"
       v-bind="componentProps"
+      :field-name="name"
+      :form-data="formData"
       :disabled="disabled"
       @update:model-value="emit('update:modelValue', $event)"
     />

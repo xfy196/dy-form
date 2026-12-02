@@ -8,6 +8,7 @@ import {
   type DatasetItem,
 } from '@/api/datasets'
 import { getLabelDisplay, parseLabelDisplay } from '@/schema/labelDisplay'
+import CodeEditor from '@/components/CodeEditor.vue'
 import { useDesignerStore } from './store'
 
 const store = useDesignerStore()
@@ -161,6 +162,7 @@ function setOptionsMode(mode: 'static' | 'dataset') {
       valueKey: '',
       labelKey: '',
       labelTemplate: '',
+      mapScript: '',
       options: optionList.value.length ? optionList.value : [{ label: '', value: '' }],
     })
     datasetFields.value = []
@@ -182,6 +184,36 @@ function setOptionsMode(mode: 'static' | 'dataset') {
       pageSizeKey: rest.pageSizeKey ?? 'pageSize',
       pageSize: rest.pageSize ?? 50,
     },
+  })
+}
+
+/** 当前数据集映射方式 */
+const mapMode = computed<'fields' | 'script'>(() => {
+  const script = field.value?.schema.componentProps?.mapScript
+  return script && String(script).trim() ? 'script' : 'fields'
+})
+
+/**
+ * 切换数据集内映射方式
+ * @param mode - fields | script
+ */
+function setMapMode(mode: 'fields' | 'script') {
+  if (!field.value) return
+  if (mode === 'script') {
+    patchProps({
+      mapScript:
+        (field.value.schema.componentProps?.mapScript as string) ||
+        "return {\n  label: item.name,\n  value: item.code,\n}",
+      valueKey: '',
+      labelKey: '',
+      labelTemplate: '',
+      options: undefined,
+    })
+    return
+  }
+  patchProps({
+    mapScript: '',
+    options: undefined,
   })
 }
 
@@ -270,6 +302,16 @@ function insertLabelField(fieldName: string) {
   const token = `\${${fieldName}}`
   const next = current ? `${current}${token}` : token
   onLabelDisplayChange(next)
+}
+
+const scriptEditorRef = ref<{ insertText: (text: string) => void } | null>(null)
+
+/**
+ * 向映射脚本光标处插入 item.字段名
+ * @param fieldName - 数据集字段名
+ */
+function insertScriptField(fieldName: string) {
+  scriptEditorRef.value?.insertText(`item.${fieldName}`)
 }
 </script>
 
@@ -480,42 +522,93 @@ function insertLabelField(fieldName: string) {
               />
             </el-select>
           </el-form-item>
-          <el-form-item label="value 字段" required>
-            <el-select
-              :model-value="(field.schema.componentProps?.valueKey as string) || undefined"
-              style="width: 100%"
-              filterable
-              allow-create
-              default-first-option
-              :loading="loadingPreview"
-              placeholder="如 code / userId"
-              @update:model-value="onValueKeyChange"
+          <el-form-item label="映射方式" required>
+            <el-radio-group :model-value="mapMode" @update:model-value="setMapMode">
+              <el-radio-button value="fields">字段映射</el-radio-button>
+              <el-radio-button value="script">脚本映射</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+
+          <template v-if="mapMode === 'script'">
+            <el-form-item
+              v-if="field.schema.componentProps?.datasetId"
+              label="可用字段"
             >
-              <el-option v-for="f in datasetFields" :key="`v-${f}`" :label="f" :value="f" />
-            </el-select>
-          </el-form-item>
-          <el-form-item label="显示模板" required>
-            <el-input
-              :model-value="labelDisplay"
-              placeholder="${code} - ${name}"
-              clearable
-              @update:model-value="onLabelDisplayChange"
-            />
-            <div v-if="datasetFields.length" class="label-field-chips">
-              <button
-                v-for="f in datasetFields"
-                :key="`chip-${f}`"
-                type="button"
-                class="label-field-chip"
-                @click="insertLabelField(f)"
+              <div v-loading="loadingPreview" class="dataset-fields-panel">
+                <div v-if="datasetFields.length" class="label-field-chips">
+                  <button
+                    v-for="f in datasetFields"
+                    :key="`script-chip-${f}`"
+                    type="button"
+                    class="label-field-chip"
+                    :title="`插入 item.${f}`"
+                    @click="insertScriptField(f)"
+                  >
+                    {{ f }}
+                  </button>
+                </div>
+                <div v-else class="form-tip">
+                  {{ loadingPreview ? '正在拉取字段…' : '暂无字段，请确认数据集可预览' }}
+                </div>
+                <div v-if="datasetFields.length" class="form-tip">
+                  点击字段可插入 item.字段名 到下方脚本光标处
+                </div>
+              </div>
+            </el-form-item>
+            <el-form-item label="映射脚本" required>
+              <CodeEditor
+                ref="scriptEditorRef"
+                :model-value="(field.schema.componentProps?.mapScript as string) || ''"
+                language="javascript"
+                height="260px"
+                @update:model-value="patchProps({ mapScript: $event, options: undefined })"
+              />
+              <div class="form-tip">
+                item 是数据集每一行原始对象。须 return {'{'} label, value {'}'}；也可用
+                ctx.formData / ctx.field / ctx.keyword；return null 跳过该行
+              </div>
+            </el-form-item>
+          </template>
+
+          <template v-else>
+            <el-form-item label="value 字段" required>
+              <el-select
+                :model-value="(field.schema.componentProps?.valueKey as string) || undefined"
+                style="width: 100%"
+                filterable
+                allow-create
+                default-first-option
+                :loading="loadingPreview"
+                placeholder="如 code / userId"
+                @update:model-value="onValueKeyChange"
               >
-                {{ f }}
-              </button>
-            </div>
-            <div class="form-tip">
-              单字段直接填字段名；组合显示用 ${字段名}，点击上方字段可插入
-            </div>
-          </el-form-item>
+                <el-option v-for="f in datasetFields" :key="`v-${f}`" :label="f" :value="f" />
+              </el-select>
+            </el-form-item>
+            <el-form-item label="显示模板" required>
+              <el-input
+                :model-value="labelDisplay"
+                placeholder="${code} - ${name}"
+                clearable
+                @update:model-value="onLabelDisplayChange"
+              />
+              <div v-if="datasetFields.length" class="label-field-chips">
+                <button
+                  v-for="f in datasetFields"
+                  :key="`chip-${f}`"
+                  type="button"
+                  class="label-field-chip"
+                  @click="insertLabelField(f)"
+                >
+                  {{ f }}
+                </button>
+              </div>
+              <div class="form-tip">
+                单字段直接填字段名；组合显示用 ${字段名}，点击上方字段可插入
+              </div>
+            </el-form-item>
+          </template>
+
           <el-form-item label="页码参数名">
             <el-input
               :model-value="(field.schema.componentProps?.pageKey as string) ?? 'page'"
@@ -591,6 +684,7 @@ function insertLabelField(fieldName: string) {
   flex: 1;
 }
 
+
 .form-tip {
   margin-top: 4px;
   font-size: 12px;
@@ -598,11 +692,20 @@ function insertLabelField(fieldName: string) {
   line-height: 1.4;
 }
 
+.dataset-fields-panel {
+  width: 100%;
+  min-height: 28px;
+}
+
 .label-field-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 8px;
+}
+
+.dataset-fields-panel .label-field-chips {
+  margin-top: 0;
 }
 
 .label-field-chip {

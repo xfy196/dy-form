@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { SelectOption } from '@/schema/types'
-import { useDatasetOptions } from '@/composables/useDatasetOptions'
+import { useDynamicOptions } from '@/composables/useDynamicOptions'
 
 /**
  * modelValue 联合类型含 boolean 时，缺省会被 Vue 转成 false。
@@ -16,6 +16,9 @@ const props = withDefaults(
     valueKey?: string
     labelKey?: string
     labelTemplate?: string
+    mapScript?: string
+    fieldName?: string
+    formData?: Record<string, unknown>
     searchKey?: string
     pageKey?: string
     page?: number
@@ -33,7 +36,7 @@ defineEmits<{
 }>()
 
 const datasetEnabled = computed(() => props.optionsMode === 'dataset')
-const { options: datasetOptions, loading } = useDatasetOptions(
+const { options: datasetOptions, loading } = useDynamicOptions(
   () => props,
   datasetEnabled,
 )

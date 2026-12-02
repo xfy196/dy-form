@@ -60,6 +60,7 @@ class FieldController extends Controller {
         valueKey: body.valueKey,
         labelKey: body.labelKey,
         labelTemplate: body.labelTemplate,
+        mapScript: body.mapScript,
         rules: body.rules,
       });
       ctx.status = 201;
@@ -100,6 +101,7 @@ class FieldController extends Controller {
       valueKey: body.valueKey !== undefined ? body.valueKey : existing.valueKey,
       labelKey: body.labelKey !== undefined ? body.labelKey : existing.labelKey,
       labelTemplate: body.labelTemplate !== undefined ? body.labelTemplate : existing.labelTemplate,
+      mapScript: body.mapScript !== undefined ? body.mapScript : existing.mapScript,
     };
     const errors = service.field.validatePayload(merged, { isCreate: false });
     if (errors.length) {
@@ -134,6 +136,7 @@ class FieldController extends Controller {
         valueKey: body.valueKey,
         labelKey: body.labelKey,
         labelTemplate: body.labelTemplate,
+        mapScript: body.mapScript,
         rules: body.rules,
       });
       ctx.body = ctx.helper.ok(row, '更新成功');

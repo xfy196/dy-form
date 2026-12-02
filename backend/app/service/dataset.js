@@ -2,6 +2,7 @@
 
 const { Service } = require('egg');
 const { formatOptionLabel } = require('../utils/formatLabel');
+const { mapListWithScript } = require('../utils/runMapScript');
 
 function mapRow(row, helper) {
   if (!row) return null;
@@ -203,18 +204,19 @@ class DatasetService extends Service {
   }
 
   /**
-   * 按 valueKey + labelTemplate/labelKey 解析为标准 options（供设计器等无 fieldId 场景）
+   * 按字段映射或 mapScript 解析为标准 options（供设计器等无 fieldId 场景）
    * @param {number} id
-   * @param {{ valueKey: string, labelKey?: string, labelTemplate?: string, keyword?: string, searchKey?: string, pageKey?: string, page?: number, pageSizeKey?: string, pageSize?: number }} params
+   * @param {{ valueKey?: string, labelKey?: string, labelTemplate?: string, mapScript?: string, formData?: object, fieldName?: string, keyword?: string, searchKey?: string, pageKey?: string, page?: number, pageSizeKey?: string, pageSize?: number }} params
    */
   async resolveOptions(id, params = {}) {
     const dataset = await this.findById(id);
     if (!dataset) return null;
+    const mapScript = String(params.mapScript || '').trim();
     const valueKey = String(params.valueKey || '').trim();
     const labelKey = String(params.labelKey || '').trim();
     const labelTemplate = String(params.labelTemplate || '').trim();
-    if (!valueKey || (!labelKey && !labelTemplate)) {
-      throw new Error('valueKey 必填，且 labelTemplate 或 labelKey 至少一个');
+    if (!mapScript && (!valueKey || (!labelKey && !labelTemplate))) {
+      throw new Error('需提供 mapScript，或 valueKey + (labelTemplate|labelKey)');
     }
     const list = await this.fetchList(dataset, {
       keyword: params.keyword,
@@ -224,6 +226,13 @@ class DatasetService extends Service {
       pageSizeKey: params.pageSizeKey,
       pageSize: params.pageSize,
     });
+    if (mapScript) {
+      return mapListWithScript(list, mapScript, {
+        formData: params.formData && typeof params.formData === 'object' ? params.formData : {},
+        field: { name: params.fieldName || '' },
+        keyword: params.keyword != null ? String(params.keyword) : '',
+      });
+    }
     return list.map(item => {
       if (item == null || typeof item !== 'object') {
         return { label: String(item), value: item };

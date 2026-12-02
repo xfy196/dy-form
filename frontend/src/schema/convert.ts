@@ -40,7 +40,7 @@ function sanitizeDatasetBinding(schema: FieldSchema): FieldSchema {
     componentProps: {
       ...restProps,
       optionsMode: 'dataset',
-      // 静态 options 不写入；运行时按 datasetId 解析
+      // 静态 options 不写入；运行时按 datasetId + 字段/脚本映射解析
       options: undefined,
     },
   }

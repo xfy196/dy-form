@@ -164,7 +164,43 @@ class DatasetController extends Controller {
     }
   }
 
-  /** 设计器等场景：按映射直接返回 options */
+  /** 返回数据集原始行（应用侧脚本映射前拉取） */
+  async rows() {
+    const { ctx, service } = this;
+    const id = Number(ctx.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      ctx.status = 400;
+      ctx.body = ctx.helper.fail('无效的 id');
+      return;
+    }
+    try {
+      const body = ctx.request.body || {};
+      const dataset = await service.dataset.findById(id);
+      if (!dataset) {
+        ctx.status = 404;
+        ctx.body = ctx.helper.fail('数据集不存在');
+        return;
+      }
+      const query = {};
+      if (body.keyword != null) query.keyword = String(body.keyword);
+      if (body.searchKey != null) query.searchKey = String(body.searchKey);
+      if (body.pageKey != null && String(body.pageKey).trim()) {
+        query.pageKey = String(body.pageKey).trim();
+        query.page = body.page != null ? Number(body.page) : 1;
+      }
+      if (body.pageSizeKey != null && String(body.pageSizeKey).trim()) {
+        query.pageSizeKey = String(body.pageSizeKey).trim();
+        query.pageSize = body.pageSize != null ? Number(body.pageSize) : 50;
+      }
+      const list = await service.dataset.fetchList(dataset, query);
+      ctx.body = ctx.helper.ok(list);
+    } catch (err) {
+      ctx.status = 400;
+      ctx.body = ctx.helper.fail(err instanceof Error ? err.message : '拉取数据失败');
+    }
+  }
+
+  /** 设计器等场景：按字段映射或 mapScript 直接返回 options */
   async options() {
     const { ctx, service } = this;
     const id = Number(ctx.params.id);
@@ -175,19 +211,25 @@ class DatasetController extends Controller {
     }
     try {
       const body = ctx.request.body || {};
+      const mapScript = body.mapScript != null ? String(body.mapScript) : '';
       const valueKey = body.valueKey != null ? String(body.valueKey) : '';
       const labelKey = body.labelKey != null ? String(body.labelKey) : '';
       const labelTemplate = body.labelTemplate != null ? String(body.labelTemplate) : '';
-      if (!valueKey.trim() || (!labelKey.trim() && !labelTemplate.trim())) {
+      if (!mapScript.trim() && (!valueKey.trim() || (!labelKey.trim() && !labelTemplate.trim()))) {
         ctx.status = 400;
-        ctx.body = ctx.helper.fail('valueKey 必填，且 labelTemplate 或 labelKey 至少一个');
+        ctx.body = ctx.helper.fail('需提供 mapScript，或 valueKey + (labelTemplate|labelKey)');
         return;
       }
       const params = {
+        mapScript: mapScript.trim(),
         valueKey: valueKey.trim(),
         labelKey: labelKey.trim(),
         labelTemplate: labelTemplate.trim(),
       };
+      if (body.formData != null && typeof body.formData === 'object') {
+        params.formData = body.formData;
+      }
+      if (body.fieldName != null) params.fieldName = String(body.fieldName);
       if (body.keyword != null) params.keyword = String(body.keyword);
       if (body.searchKey != null) params.searchKey = String(body.searchKey);
       if (body.pageKey != null && String(body.pageKey).trim()) {

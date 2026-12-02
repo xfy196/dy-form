@@ -19,6 +19,8 @@ export interface FieldRecord {
   valueKey: string | null
   labelKey: string | null
   labelTemplate: string | null
+  /** 数据集行映射脚本 */
+  mapScript: string | null
   rules: FormItemRule[] | null
   createdAt: string
   updatedAt: string
@@ -38,6 +40,7 @@ export type FieldPayload = {
   valueKey?: string | null
   labelKey?: string | null
   labelTemplate?: string | null
+  mapScript?: string | null
   rules?: FormItemRule[] | null
 }
 

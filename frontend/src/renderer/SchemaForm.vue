@@ -91,6 +91,7 @@ defineExpose({
       :key="name"
       :name="name"
       :schema="field"
+      :form-data="model"
       :model-value="model[name]"
       :disabled="disabled"
       @update:model-value="model[name] = $event"

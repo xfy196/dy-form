@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { SelectOption } from '@/schema/types'
 import { getFieldOptions } from '@/api/fields'
 import { fetchOptionsFromDatasetProps } from '@/schema/resolveDatasetOptions'
-import { useDatasetOptions } from '@/composables/useDatasetOptions'
+import { useDynamicOptions } from '@/composables/useDynamicOptions'
 
 /**
  * 注意：modelValue 联合类型含 boolean 时，Vue 会对缺省 prop 做 Boolean 转换变成 false，
@@ -23,11 +23,14 @@ const props = withDefaults(
     pageSizeKey?: string
     pageSize?: number
     fieldId?: number
+    fieldName?: string
+    formData?: Record<string, unknown>
     optionsMode?: 'static' | 'dataset'
     datasetId?: number | null
     valueKey?: string
     labelKey?: string
     labelTemplate?: string
+    mapScript?: string
     options?: SelectOption[]
     disabled?: boolean
   }>(),
@@ -43,12 +46,12 @@ defineEmits<{
 const loading = ref(false)
 const remoteOptions = ref<SelectOption[]>([])
 
-/** 非远程的数据集选项：挂载时按配置拉取，不写入 schema */
+/** 非远程的数据集选项：挂载时按配置拉取 */
 const localDatasetEnabled = computed(
   () => props.optionsMode === 'dataset' && !props.remote && !props.fieldId,
 )
 
-const { options: datasetOptions, loading: datasetLoading } = useDatasetOptions(
+const { options: datasetOptions, loading: datasetLoading } = useDynamicOptions(
   () => props,
   localDatasetEnabled,
 )
@@ -70,16 +73,32 @@ watch(
 )
 
 function canFetchByDataset() {
+  if (props.optionsMode !== 'dataset' || !props.datasetId) return false
+  if (props.mapScript && String(props.mapScript).trim()) return true
   return (
-    props.optionsMode === 'dataset' &&
-    !!props.datasetId &&
-    !!props.valueKey &&
-    !!(props.labelTemplate || props.labelKey)
+    !!props.valueKey && !!(props.labelTemplate || props.labelKey)
   )
 }
 
+/**
+ * 远程搜索 / 打开下拉时拉取选项
+ * @param query - 搜索关键字
+ */
 async function onRemoteMethod(query: string) {
   if (!props.remote) return
+
+  // 脚本映射：走数据集 + mapScript（可带 formData）
+  if (props.mapScript && String(props.mapScript).trim() && props.datasetId) {
+    loading.value = true
+    try {
+      remoteOptions.value = await fetchOptionsFromDatasetProps(props, query)
+    } catch {
+      remoteOptions.value = []
+    } finally {
+      loading.value = false
+    }
+    return
+  }
 
   if (props.fieldId) {
     loading.value = true

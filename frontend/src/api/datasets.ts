@@ -81,19 +81,35 @@ export function previewDataset(id: number, query?: DatasetPreviewQuery) {
 
 /** 解析数据集 options 的请求参数 */
 export type DatasetOptionsQuery = DatasetPreviewQuery & {
-  valueKey: string
+  valueKey?: string
   labelKey?: string
   labelTemplate?: string
+  /** 行映射脚本，与 valueKey/label 二选一 */
+  mapScript?: string
+  formData?: Record<string, unknown>
+  fieldName?: string
 }
 
 /**
- * 按映射解析数据集为标准 options（设计器无 fieldId 时使用）
+ * 按字段映射或 mapScript 解析数据集为标准 options
  * @param id - 数据集 id
- * @param query - valueKey + labelTemplate/labelKey 及分页、搜索
+ * @param query - 映射配置及分页、搜索
  */
 export function resolveDatasetOptions(id: number, query: DatasetOptionsQuery) {
   return request<SelectOption[]>(`/api/datasets/${id}/options`, {
     method: 'POST',
     body: JSON.stringify(query),
+  })
+}
+
+/**
+ * 拉取数据集原始行（供应用侧 mapScript 映射）
+ * @param id - 数据集 id
+ * @param query - 搜索/分页
+ */
+export function fetchDatasetRows(id: number, query?: DatasetPreviewQuery) {
+  return request<Record<string, unknown>[]>(`/api/datasets/${id}/rows`, {
+    method: 'POST',
+    body: JSON.stringify(query || {}),
   })
 }

@@ -54,6 +54,11 @@ export interface ComponentProps {
   labelKey?: string
   /** 数据集 label 模板，如 ${code} - ${name} */
   labelTemplate?: string
+  /**
+   * 数据集行映射脚本（与 valueKey/label 二选一）
+   * 对每行执行，须 return { label, value }；可用 item / ctx
+   */
+  mapScript?: string
   options?: SelectOption[]
   activeText?: string
   inactiveText?: string

@@ -76,6 +76,8 @@ function isSelected(id: string) {
               <component
                 :is="resolveWidget(element.schema['component'])"
                 v-bind="element.schema.componentProps || {}"
+                :field-name="element.name"
+                :form-data="{}"
                 disabled
               />
             </el-form-item>

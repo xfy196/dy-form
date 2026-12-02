@@ -9,6 +9,9 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  optimizeDeps: {
+    include: ['monaco-editor'],
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,
@@ -21,4 +24,3 @@ export default defineConfig({
     },
   },
 })
-

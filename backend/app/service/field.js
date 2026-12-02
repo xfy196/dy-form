@@ -2,6 +2,7 @@
 
 const { Service } = require('egg');
 const { formatOptionLabel } = require('../utils/formatLabel');
+const { mapListWithScript } = require('../utils/runMapScript');
 
 const OPTION_COMPONENTS = new Set([ 'Select', 'Radio', 'Checkbox' ]);
 
@@ -22,6 +23,7 @@ function mapRow(row, helper) {
     valueKey: row.value_key || null,
     labelKey: row.label_key || null,
     labelTemplate: row.label_template || null,
+    mapScript: row.options_script || null,
     rules: helper.parseJson(row.rules_json, null),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -43,6 +45,7 @@ function toDbRow(payload) {
     value_key: payload.valueKey || null,
     label_key: payload.labelKey || null,
     label_template: payload.labelTemplate || null,
+    options_script: payload.mapScript || null,
     rules_json: payload.rules != null ? JSON.stringify(payload.rules) : null,
   };
 }
@@ -86,9 +89,14 @@ class FieldService extends Service {
         }
       } else if (mode === 'dataset') {
         if (!payload.datasetId) errors.push('dataset 模式需要 datasetId');
-        if (!payload.valueKey) errors.push('dataset 模式需要 valueKey');
-        if (!payload.labelTemplate && !payload.labelKey) {
-          errors.push('dataset 模式需要 labelTemplate 或 labelKey');
+        const hasMapScript = !!(payload.mapScript && String(payload.mapScript).trim());
+        if (hasMapScript) {
+          // 脚本映射：仅需 datasetId + mapScript
+        } else {
+          if (!payload.valueKey) errors.push('dataset 字段映射需要 valueKey');
+          if (!payload.labelTemplate && !payload.labelKey) {
+            errors.push('dataset 字段映射需要 labelTemplate 或 labelKey');
+          }
         }
       }
     }
@@ -113,12 +121,15 @@ class FieldService extends Service {
     const existing = await this.findById(id);
     if (!existing) return null;
 
+    // 忽略 undefined，避免部分更新把已有字段冲掉
+    const definedPayload = {};
+    for (const [key, value] of Object.entries(payload || {})) {
+      if (value !== undefined) definedPayload[key] = value;
+    }
+
     const merged = {
       ...existing,
-      ...payload,
-      props: payload.props !== undefined ? payload.props : existing.props,
-      options: payload.options !== undefined ? payload.options : existing.options,
-      rules: payload.rules !== undefined ? payload.rules : existing.rules,
+      ...definedPayload,
     };
 
     const patch = {};
@@ -139,17 +150,28 @@ class FieldService extends Service {
     if (payload.valueKey !== undefined) patch.value_key = payload.valueKey;
     if (payload.labelKey !== undefined) patch.label_key = payload.labelKey;
     if (payload.labelTemplate !== undefined) patch.label_template = payload.labelTemplate;
+    if (payload.mapScript !== undefined) patch.options_script = payload.mapScript;
     if (payload.rules !== undefined) {
       patch.rules_json = payload.rules != null ? JSON.stringify(payload.rules) : null;
     }
 
-    // clear dataset fields when switching to static / non-option
-    if (merged.optionsMode === 'static' || !OPTION_COMPONENTS.has(merged.component)) {
-      if (payload.optionsMode === 'static' || (payload.component && !OPTION_COMPONENTS.has(payload.component))) {
-        patch.dataset_id = null;
+    // 切换模式时清理互斥字段
+    if (payload.optionsMode === 'static' || (payload.component && !OPTION_COMPONENTS.has(payload.component))) {
+      patch.dataset_id = null;
+      patch.value_key = null;
+      patch.label_key = null;
+      patch.label_template = null;
+      patch.options_script = null;
+    }
+    if (payload.optionsMode === 'dataset') {
+      patch.options_json = null;
+      // 脚本映射与字段映射互斥清理由前端 payload 控制；此处若带了 mapScript 则清字段映射
+      if (merged.mapScript && String(merged.mapScript).trim()) {
         patch.value_key = null;
         patch.label_key = null;
         patch.label_template = null;
+      } else {
+        patch.options_script = null;
       }
     }
     if (!OPTION_COMPONENTS.has(merged.component)) {
@@ -159,6 +181,7 @@ class FieldService extends Service {
       patch.value_key = null;
       patch.label_key = null;
       patch.label_template = null;
+      patch.options_script = null;
     }
 
     if (Object.keys(patch).length) {
@@ -173,7 +196,7 @@ class FieldService extends Service {
 
   /**
    * @param {object} field
-   * @param {{ keyword?: string, searchKey?: string, pageKey?: string, page?: number, pageSizeKey?: string, pageSize?: number }} [query]
+   * @param {{ keyword?: string, searchKey?: string, pageKey?: string, page?: number, pageSizeKey?: string, pageSize?: number, formData?: object, fieldName?: string }} [query]
    */
   async resolveOptions(field, query = {}) {
     if (!field || !OPTION_COMPONENTS.has(field.component)) return [];
@@ -194,7 +217,6 @@ class FieldService extends Service {
       const dataset = await this.service.dataset.findById(field.datasetId);
       if (!dataset) throw new Error('关联数据集不存在');
 
-      // query 优先，其次字段 props；参数名有值才透传上游
       const pageKey = String(
         query.pageKey != null ? query.pageKey : (props.pageKey != null ? props.pageKey : '')
       ).trim();
@@ -214,6 +236,16 @@ class FieldService extends Service {
         ...(pageKey ? { pageKey, page } : {}),
         ...(pageSizeKey ? { pageSizeKey, pageSize } : {}),
       });
+
+      const mapScript = field.mapScript != null ? String(field.mapScript).trim() : '';
+      if (mapScript) {
+        return mapListWithScript(list, mapScript, {
+          formData: query.formData && typeof query.formData === 'object' ? query.formData : {},
+          field: { name: query.fieldName || field.name || '' },
+          keyword,
+        });
+      }
+
       return list.map(item => {
         if (item == null || typeof item !== 'object') {
           return { label: String(item), value: item };

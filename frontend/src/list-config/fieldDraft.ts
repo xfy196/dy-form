@@ -17,6 +17,10 @@ export interface FieldDraft {
   valueKey: string
   labelKey: string
   labelTemplate: string
+  /** 数据集行映射脚本 */
+  mapScript: string
+  /** 数据集内映射方式 */
+  mapMode: 'fields' | 'script'
   rules: FormItemRule[]
 }
 
@@ -43,6 +47,8 @@ export function createDraftFromWidget(widget: WidgetType): FieldDraft {
     valueKey: '',
     labelKey: '',
     labelTemplate: '',
+    mapScript: '',
+    mapMode: 'fields',
     rules: [],
   }
 }
@@ -62,6 +68,7 @@ export function ensureDatasetPaginationProps(props: ComponentProps): ComponentPr
 
 export function draftFromRecord(row: FieldRecord): FieldDraft {
   const baseProps = { ...(row.props || {}) }
+  const mapScript = row.mapScript || ''
   return {
     name: row.name,
     title: row.title || '',
@@ -78,6 +85,8 @@ export function draftFromRecord(row: FieldRecord): FieldDraft {
     valueKey: row.valueKey || '',
     labelKey: row.labelKey || '',
     labelTemplate: row.labelTemplate || '',
+    mapScript,
+    mapMode: mapScript.trim() ? 'script' : 'fields',
     rules: row.rules ? [ ...row.rules ] : [],
   }
 }
@@ -99,6 +108,11 @@ export function draftToPayload(draft: FieldDraft): FieldPayload {
       ? ensureDatasetPaginationProps(rawProps)
       : rawProps
 
+  const useScriptMap =
+    optionWidget &&
+    draft.optionsMode === 'dataset' &&
+    draft.mapMode === 'script'
+
   return {
     name: draft.name.trim(),
     title: draft.title,
@@ -112,15 +126,25 @@ export function draftToPayload(draft: FieldDraft): FieldPayload {
         ? draft.options.filter((o) => String(o.label).trim() || String(o.value).trim())
         : null,
     datasetId: optionWidget && draft.optionsMode === 'dataset' ? draft.datasetId : null,
-    valueKey: optionWidget && draft.optionsMode === 'dataset' ? draft.valueKey : null,
+    valueKey:
+      optionWidget && draft.optionsMode === 'dataset' && !useScriptMap
+        ? draft.valueKey
+        : null,
     labelKey:
-      optionWidget && draft.optionsMode === 'dataset' && !draft.labelTemplate
+      optionWidget &&
+      draft.optionsMode === 'dataset' &&
+      !useScriptMap &&
+      !draft.labelTemplate
         ? draft.labelKey || null
         : null,
     labelTemplate:
-      optionWidget && draft.optionsMode === 'dataset' && draft.labelTemplate
+      optionWidget &&
+      draft.optionsMode === 'dataset' &&
+      !useScriptMap &&
+      draft.labelTemplate
         ? draft.labelTemplate
         : null,
+    mapScript: useScriptMap ? draft.mapScript : null,
     rules: rules.length ? rules : null,
   }
 }
@@ -128,11 +152,36 @@ export function draftToPayload(draft: FieldDraft): FieldPayload {
 export function recordToFieldSchema(row: FieldRecord, resolvedOptions?: SelectOption[]): FieldSchema {
   const props: ComponentProps = { ...(row.props || {}) }
   if (isOptionWidget(row.component)) {
-    if (resolvedOptions) props.options = resolvedOptions
-    else if (row.optionsMode === 'static' && row.options) props.options = row.options
+    if (row.optionsMode === 'dataset') {
+      props.optionsMode = 'dataset'
+      props.datasetId = row.datasetId
+      const mapScript = row.mapScript || ''
+      if (mapScript.trim()) {
+        props.mapScript = mapScript
+        props.valueKey = undefined
+        props.labelKey = undefined
+        props.labelTemplate = undefined
+        props.options = undefined
+      } else {
+        props.mapScript = undefined
+        props.valueKey = row.valueKey || undefined
+        props.labelKey = row.labelKey || undefined
+        props.labelTemplate = row.labelTemplate || undefined
+        if (resolvedOptions) props.options = resolvedOptions
+      }
+    } else if (resolvedOptions) {
+      props.options = resolvedOptions
+    } else if (row.optionsMode === 'static' && row.options) {
+      props.options = row.options
+    }
   }
-  // 远程搜索需要字段 id 调 options 接口
-  if (row.component === 'Select' && props.remote) {
+  // 远程搜索：字段映射可走 field options；脚本映射走 datasetId 本地解析
+  if (
+    row.component === 'Select' &&
+    props.remote &&
+    row.optionsMode === 'dataset' &&
+    !(row.mapScript && String(row.mapScript).trim())
+  ) {
     props.fieldId = row.id
     if (!props.searchKey) props.searchKey = 'keyword'
   }
@@ -179,8 +228,14 @@ export async function buildPreviewSchema(rows: FieldRecord[]): Promise<FormSchem
   for (const row of rows) {
     let options: SelectOption[] | undefined
     const isRemoteSelect = row.component === 'Select' && !!row.props?.remote
-    // 远程搜索下拉：初始不预拉全量，由控件 remote-method 请求
-    if (isOptionWidget(row.component) && row.optionsMode === 'dataset' && !isRemoteSelect) {
+    const hasMapScript = !!(row.mapScript && String(row.mapScript).trim())
+    // 远程 / 脚本映射：不预拉，由控件运行时解析（脚本需 formData）
+    if (
+      isOptionWidget(row.component) &&
+      row.optionsMode === 'dataset' &&
+      !isRemoteSelect &&
+      !hasMapScript
+    ) {
       options = await getFieldOptions(row.id, buildOptionsPaginationQuery(row.props))
     } else if (isOptionWidget(row.component) && row.optionsMode === 'static') {
       options = row.options || []

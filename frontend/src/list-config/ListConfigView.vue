@@ -146,7 +146,9 @@ async function openPreview() {
         <el-table-column label="选项来源" width="110">
           <template #default="{ row }">
             <el-tag v-if="row.optionsMode === 'static'" size="small">静态</el-tag>
-            <el-tag v-else-if="row.optionsMode === 'dataset'" size="small" type="warning">数据集</el-tag>
+            <el-tag v-else-if="row.optionsMode === 'dataset'" size="small" type="warning">
+              {{ row.mapScript ? '数据集·脚本' : '数据集' }}
+            </el-tag>
             <span v-else class="muted">-</span>
           </template>
         </el-table-column>
